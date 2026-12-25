@@ -1,0 +1,10 @@
+name: probe2
+on:
+  workflow_dispatch:
+jobs:
+  m26:
+    runs-on: macos-26
+    steps: [{ run: uname -m }]
+  mlatest:
+    runs-on: macos-latest
+    steps: [{ run: uname -m }]
