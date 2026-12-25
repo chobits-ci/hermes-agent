@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
-    timeout-minutes: 90
+    runs-on: macos-15
+    timeout-minutes: 120
     env:
       CI: 'true'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -39,6 +39,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '26.15.1'
+
+      - name: Free disk space (remove preinstalled Android SDK)
+        shell: bash
+        run: |
+          df -h .
+          for d in "${ANDROID_HOME:-}" /usr/local/share/android-sdk /Users/runner/Library/Android/sdk; do
+            if [ -n "$d" ] && [ -d "$d" ]; then sudo rm -rf "$d" || true; fi
+          done
+          df -h .
 
       - name: Install pnpm and dependencies
         shell: bash
