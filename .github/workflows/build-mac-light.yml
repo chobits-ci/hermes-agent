@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 120
     env:
       CI: 'true'
+      HERMES_DESKTOP_VARIANT: 'light'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       TARGET_REF: ${{ inputs.ref }}
       VERSION_INPUT: ${{ inputs.version }}
@@ -84,8 +85,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=$(find apps/desktop/release -maxdepth 3 -name "Hermes Light.app" -type d | head -1)
-          [ -n "$APP" ] || { ls -la apps/desktop/release; echo "Hermes Light.app not found" >&2; exit 1; }
+          APP=$(find apps/desktop/release -maxdepth 3 -name "*.app" -type d | head -1)
+          [ -n "$APP" ] || { ls -la apps/desktop/release; echo "app bundle not found" >&2; exit 1; }
           APP_DIR="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
           test ! -e "$APP_DIR/Contents/Resources/agent-payload" || { echo "Unexpected agent-payload" >&2; exit 1; }
           python3 - "$APP_DIR/Contents/Resources/install-stamp.json" <<'PY'
