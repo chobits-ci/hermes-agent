@@ -1,10 +1,13 @@
-name: probe2
+name: probe3
 on:
   workflow_dispatch:
 jobs:
-  m26:
+  intel:
+    runs-on: macos-15-intel
+    steps: [{ run: uname -m }]
+  arm26:
     runs-on: macos-26
     steps: [{ run: uname -m }]
-  mlatest:
-    runs-on: macos-latest
+  arm15b:
+    runs-on: macos-15
     steps: [{ run: uname -m }]
