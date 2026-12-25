@@ -1,0 +1,100 @@
+name: Build Hermes Light macOS arm64 (cloud)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Upstream tag, branch or commit SHA (e.g. v1.1.1, main, or full SHA)'
+        required: true
+        default: 'main'
+      version:
+        description: 'Optional CFBundleShortVersionString override (blank = auto from tag/describe)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+    env:
+      CI: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      TARGET_REF: ${{ inputs.ref }}
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - name: Fetch upstream source at requested ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin https://github.com/NousResearch/hermes-agent.git
+          git fetch --depth=1 origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+
+      - name: Setup Node 26.15.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+
+      - name: Install pnpm and dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          PIN=$(python3 -c "import json;print(json.load(open('pm/lock.json'))['packages']['pnpm']['version'])")
+          npm i -g "pnpm@${PIN}"
+          hash -r
+          pnpm install --frozen-lockfile
+
+      - name: Build renderer and package Hermes Light .app (unsigned dir)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION_INPUT" ]; then
+            VERNUM="$VERSION_INPUT"
+          elif [[ "$TARGET_REF" =~ ^v[0-9] ]]; then
+            VERNUM="${TARGET_REF#v}"
+          else
+            VERNUM=$(git describe --tags HEAD 2>/dev/null | sed 's/^v//; s/-g[0-9a-f]*$//' | tr '-' '.' || true)
+            [ -n "$VERNUM" ] || VERNUM="0.0.0+$(git rev-parse --short HEAD)"
+          fi
+          echo "VERNUM=$VERNUM" >> "$GITHUB_ENV"
+
+          cd apps/desktop
+          EL_PKG=$(node -e "console.log(require('path').dirname(require.resolve('electron/package.json')))")
+          if [ ! -d "$EL_PKG/dist" ]; then
+            ( cd "$EL_PKG" && node install.js )
+          fi
+          pnpm run build
+          pnpm run builder --mac --dir --arm64 --publish never "--config.extraMetadata.version=$VERNUM"
+
+      - name: Verify Light bundle and package with ditto
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(find apps/desktop/release -maxdepth 3 -name "Hermes Light.app" -type d | head -1)
+          [ -n "$APP" ] || { ls -la apps/desktop/release; echo "Hermes Light.app not found" >&2; exit 1; }
+          APP_DIR="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
+          test ! -e "$APP_DIR/Contents/Resources/agent-payload" || { echo "Unexpected agent-payload" >&2; exit 1; }
+          python3 - "$APP_DIR/Contents/Resources/install-stamp.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d.get('payload') == 'light', d
+          print('install-stamp payload:', d.get('payload'))
+          PY
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_DIR/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_DIR/Contents/Info.plist"
+          echo "Built APP: $APP_DIR"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$GITHUB_WORKSPACE/HermesLight-mac-arm64.zip"
+          ls -lh "$GITHUB_WORKSPACE/HermesLight-mac-arm64.zip"
+
+      - name: Upload .app zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HermesLight-mac-arm64
+          path: HermesLight-mac-arm64.zip
+          retention-days: 7
+          if-no-files-found: error
